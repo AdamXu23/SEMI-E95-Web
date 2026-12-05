@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, Bell, Box, ChevronRight, CircleHelp, Clock3, Cpu, Database, FileText, Gauge, LayoutDashboard, Pause, Play, Radio, Settings, ShieldCheck, Square, TriangleAlert, UserRound, Wrench } from 'lucide-react';
+import { Activity, Bell, Box, CircleHelp, Clock3, Cpu, Database, FileText, Gauge, LayoutDashboard, Pause, Play, Radio, Settings, ShieldCheck, Square, TriangleAlert, Info } from 'lucide-react';
 import './style.css';
 
 const pages = [
-  ['總覽', LayoutDashboard], ['生產作業', Box], ['配方管理', FileText],
-  ['警報管理', Bell], ['維護診斷', Wrench], ['事件紀錄', Clock3],
+  ['生產', Box], ['系統', LayoutDashboard], ['配方', FileText],
+  ['紀錄', Clock3], ['警報', Bell], ['說明', CircleHelp],
 ];
+const alarmText = '氬氣供應壓力接近下限';
 const states = { running: '運轉中', paused: '已暫停', ready: '待機', complete: '已完成' };
 const recipes = ['PVD-TiN-300-V4', 'PVD-Al-300-V2', 'PVD-Cu-300-V3'];
 const commands = {
@@ -26,6 +27,7 @@ const initialEvents = [
   ['14:25:10', 'LP1 載具已就緒', '設備'],
 ];
 const timeFormat = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+const dateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei', dateStyle: 'short' });
 const getTime = () => timeFormat.format(new Date());
 
 function Status({ tone = 'teal', children }) {
@@ -44,7 +46,7 @@ function Events({ events }) {
 function Equipment({ running }) {
   return <div className="equipment">
     <div className="process">
-      <div><span>製程腔體</span><b>PM A</b><Status tone={running ? 'teal' : 'slate'}>{running ? '處理中' : '待命'}</Status></div>
+      <div className={running ? 'processing' : undefined}><span>製程腔體</span><b>PM A</b><Status tone="slate">{running ? '處理中' : '待命'}</Status></div>
       <div><span>製程腔體</span><b>PM B</b><Status tone="slate">待命</Status></div>
     </div>
     <div className="connect two" aria-hidden="true" />
@@ -52,28 +54,33 @@ function Equipment({ running }) {
     <div className="connect one" aria-hidden="true" />
     <div className="transfer efem"><Box size={18} /> 前端傳輸模組 <span className="mono">EFEM</span></div>
     <div className="connect two" aria-hidden="true" />
-    <div className="ports"><div><b>LP 1</b><span>載具已就緒</span></div><div><b>LP 2</b><span>無載具</span></div></div>
+    <div className="ports"><div className="attention"><b>LP 1</b><span>載具已就緒</span></div><div><b>LP 2</b><span>無載具</span></div></div>
   </div>;
 }
 
+
 function App() {
-  const [page, setPage] = useState('總覽');
+  const [page, setPage] = useState('生產');
   const [run, setRun] = useState({ state: 'running', progress: 68 });
   const [recipe, setRecipe] = useState(recipes[0]);
-  const [ack, setAck] = useState(false);
+  const [alarm, setAlarm] = useState({ acknowledged: false, recovered: false, cleared: false });
   const [events, setEvents] = useState(initialEvents);
-  const [pending, setPending] = useState(null);
-  const [time, setTime] = useState(getTime);
-  const dialog = useRef(null);
+  const [dialogs, setDialogs] = useState({});
+  const [now, setNow] = useState(() => new Date());
+  const [leftHanded, setLeftHanded] = useState(false);
+  const closeButton = useRef(null);
+  const returnFocus = useRef({});
+  const pending = dialogs[page];
   const busy = ['running', 'paused'].includes(run.state);
   const running = run.state === 'running';
+  const unread = !alarm.acknowledged && !alarm.cleared;
 
   function record(message, type) {
     setEvents(old => [[getTime(), message, type], ...old].slice(0, 100));
   }
 
   useEffect(() => {
-    const timer = setInterval(() => setTime(getTime()), 1000);
+    const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
 
@@ -92,15 +99,32 @@ function App() {
   }, [run.state]);
 
   useEffect(() => {
-    if (pending) dialog.current.showModal();
+    if (pending) closeButton.current?.focus();
   }, [pending]);
 
-  function open(label, apply, target) {
-    setPending({ label, apply, target });
+  function open(title, message, apply, target) {
+    returnFocus.current[page] = document.activeElement;
+    setDialogs(previous => ({ ...previous, [page]: { title, message, apply, target } }));
+  }
+
+  function close() {
+    setDialogs(previous => {
+      const active = { ...previous };
+      delete active[page];
+      return active;
+    });
+    requestAnimationFrame(() => {
+      const trigger = returnFocus.current[page];
+      delete returnFocus.current[page];
+      if (trigger?.isConnected && !trigger.disabled) trigger.focus();
+      else document.querySelector('nav [aria-current]')?.focus();
+    });
   }
 
   function changeRun(label, target) {
-    open(label, () => {
+    open(label + '批次', target === 'ready'
+      ? '停止後，本批次的模擬進度將歸零。'
+      : '在模擬機臺 PVD-03 執行「' + label + '」。', () => {
       setRun(previous => commands[previous.state].some(([, , next]) => next === target)
         ? { state: target, progress: target === 'ready' || previous.state === 'complete' ? 0 : previous.progress }
         : previous);
@@ -108,85 +132,120 @@ function App() {
     }, target);
   }
 
-  const commandAvailable = !pending?.target || commands[run.state].some(([, , target]) => target === pending.target);
+  function recoverAlarm() {
+    setAlarm(previous => ({ ...previous, recovered: true }));
+    record('模擬氬氣供應壓力已恢復', '設備');
+  }
+
+  const commandAvailable = pending?.target === 'load-recipe' ? !busy
+    : !pending?.target || commands[run.state].some(([, , target]) => target === pending.target);
+  const message = alarm.cleared ? '目前無警報或警示'
+    : alarm.recovered ? 'ALM-012 壓力已恢復，警示待清除'
+    : 'ALM-012 ' + alarmText + (alarm.acknowledged ? ' · 已確認' : ' · 待確認');
 
   const production = <section className="panel production">
-    <div className="panel-title"><h2><Box /> 批次處理</h2><Status tone={running || run.state === 'complete' ? 'teal' : 'slate'}>{states[run.state]}</Status></div>
+    <div className="panel-title"><h2><Box /> 批次處理</h2><Status tone="slate">{states[run.state]}</Status></div>
     <div className="production-body">
       <div className="lot"><small>目前批次</small><strong>LOT-2605-042</strong></div>
       <dl><div><dt>使用配方</dt><dd>{recipe}</dd></div><div><dt>載入端口</dt><dd>LP 1</dd></div></dl>
       <div className="progress-label"><span>製程進度</span><b>{run.progress}%</b></div>
-      <progress aria-label="製程進度" value={run.progress} max="100" />
+      <progress className={running ? 'processing' : undefined} aria-label="製程進度" value={run.progress} max="100" />
       <p className="wafer">已處理晶圓 <strong>{Math.floor(run.progress / 4)} / 25</strong> 片</p>
-      <div className="actions">{commands[run.state].map(([label, Icon, target]) =>
-        <button key={label} className={target === 'ready' ? 'danger' : 'primary'} onClick={() => changeRun(label, target)}><Icon size={17} />{label}</button>)}</div>
     </div>
   </section>;
 
   const alarms = <section className="panel">
-    <div className="panel-title"><h2><TriangleAlert /> 機臺警報</h2><Status tone={ack ? 'slate' : 'amber'}>{ack ? '0 則待確認' : '1 則待確認'}</Status></div>
-    <div className="alarm-body">
+    <div className="panel-title"><h2><TriangleAlert /> 警報與警示</h2><Status tone={unread ? 'amber' : 'slate'}>{unread ? '1 則待確認' : '0 則待確認'}</Status></div>
+    {alarm.cleared ? <p className="empty">目前無警報或警示。</p> : <div className={'alarm-body' + (alarm.recovered ? '' : ' caution')}>
       <div className="alarm-symbol"><TriangleAlert size={20} /></div>
-      <div><strong>氬氣供應壓力接近下限</strong><p><span className="mono">ALM-012</span> · 14:32:08 · 警告</p></div>
-      <button disabled={ack} onClick={() => { setAck(true); record('已確認警報 ALM-012', '警報'); }}>{ack ? '已確認' : '確認警報'}</button>
-    </div>
+      <div><strong>{alarmText}</strong><p><span className="mono">ALM-012</span> · 警示 · {alarm.acknowledged ? '已確認' : '待確認'} · {alarm.recovered ? '壓力已恢復' : '條件持續'}</p></div>
+      <div className="alarm-actions">
+        <button disabled={alarm.acknowledged} onClick={() => { setAlarm(old => ({ ...old, acknowledged: true })); record('已確認警示 ALM-012', '警報'); }}>確認警示</button>
+        <button disabled={!alarm.acknowledged || !alarm.recovered} onClick={() => { setAlarm(old => ({ ...old, cleared: true })); record('已清除警示 ALM-012', '警報'); }}>清除警示</button>
+      </div>
+    </div>}
   </section>;
 
-  return <>
-    <header className="top">
-      <div className="brand"><div className="logo"><Cpu size={23} /></div><div><strong>設備操作台</strong><small>EQUIPMENT CONTROL</small></div></div>
-      <div className="top-data">
-        <span className="tool-id">PVD-03</span><Status tone={running ? 'teal' : 'slate'}>{states[run.state]}</Status>
-        <span className="mode"><Radio size={15} /> 模擬模式</span>
+  const equipment = <section className="panel">
+    <div className="panel-title"><h2><Settings /> 設備配置</h2><span className="minor">模組狀態</span></div>
+    <Equipment running={running} />
+  </section>;
+
+  return <div className="hmi">
+    <header className="title-panel">
+      <div className="title-row">
+        <time className="title-time mono" dateTime={now.toISOString()}><span>{dateFormat.format(now)}</span> <span>{timeFormat.format(now)}</span></time>
+        <h1>{page}</h1>
+        <div className="title-machine"><Cpu size={19} /><strong className="mono">PVD-03</strong><span className="machine-state">{states[run.state]}</span></div>
       </div>
-      <div className="account"><Clock3 size={16} /><time className="mono">{time}</time><span className="avatar"><UserRound size={18} /></span><span>操作員</span></div>
+      <div className="title-message"><span className="simulation">模擬模式</span><span role="status" className={alarm.cleared || alarm.recovered ? '' : 'caution-text'}>{message}</span></div>
     </header>
-    <div className="layout">
-      <aside>
-        <div className="nav-label">機臺功能</div>
-        <nav aria-label="機臺功能">{pages.map(([label, Icon]) =>
-          <button key={label} aria-current={page === label ? 'page' : undefined} onClick={() => setPage(label)}><Icon size={19} /><span>{label}</span>{label === '警報管理' && !ack && <b>1</b>}</button>)}</nav>
-        <div className="sidebar-foot"><CircleHelp size={16} /><div>操作介面參考<small>SEMI E95 · HMI</small></div></div>
-      </aside>
-      <main>
-        <div className="breadcrumb">PVD-03 <ChevronRight size={14} /> <span>{page}</span></div>
-        <div className="heading"><div><h1>{page === '總覽' ? '機臺總覽' : page}</h1><p>物理氣相沉積設備 <span>·</span> PVD-03</p></div><Status>模擬資料</Status></div>
-        {page === '總覽' && <>
-          <div className="metrics">{metrics.map(([label, value, unit, Icon]) => <div className="panel metric" key={label}>
-            <div><span>{label}</span><i><Icon size={19} /></i></div><strong>{running ? value : '—'} <small>{unit}</small></strong>
-          </div>)}</div>
-          <div className="overview-grid">
-            <section className="panel"><div className="panel-title"><h2><Settings /> 設備配置</h2><span className="minor">模組狀態</span></div><Equipment running={running} /></section>
-            {production}
-          </div>
-          {alarms}
-          <section className="panel"><div className="panel-title"><h2><Clock3 /> 最近事件</h2><button className="link" onClick={() => setPage('事件紀錄')}>查看全部 <ChevronRight size={16} /></button></div><Events events={events.slice(0, 4)} /></section>
-        </>}
-        {page === '生產作業' && production}
-        {page === '警報管理' && alarms}
-        {page === '事件紀錄' && <section className="panel"><div className="panel-title"><h2><Database /> 本次工作階段</h2></div><Events events={events} /></section>}
-        {page === '維護診斷' && <div className="overview-grid">
-          <section className="panel"><div className="panel-title"><h2><Settings /> 模組狀態</h2></div><Equipment running={running} /></section>
-          <section className="panel"><div className="panel-title"><h2><ShieldCheck /> 模擬診斷</h2></div>
-            <ul className="diagnostics"><li>前端模擬服務 <Status>可用</Status></li><li>實體控制器 <Status tone="slate">未連接</Status></li><li>氬氣供應 <Status tone="amber">壓力警告</Status></li></ul>
-          </section></div>}
-        {page === '配方管理' && <section className="panel"><div className="panel-title"><h2><FileText /> 可用配方</h2></div>
-          <div className="recipe-list">{busy && <p>請等候批次完成或停止批次後再切換配方。</p>}
-            {recipes.map(item => <div key={item}><strong className="mono">{item}</strong>
-              {item === recipe ? <Status>目前配方</Status> : <button disabled={busy} onClick={() => open('載入 ' + item, () => { setRecipe(item); record('已載入配方 ' + item, '配方'); })}>載入配方</button>}
+
+    <div className={'workspace' + (leftHanded ? ' left-handed' : '')}>
+      <div className="information-slot">
+        <main className="information" inert={!!pending} aria-label={page + '資訊'}>
+          {page === '生產' && <>
+            <div className="metrics">{metrics.map(([label, value, unit, Icon]) => <div className="panel metric" key={label}>
+              <div><span>{label}</span><i><Icon size={19} /></i></div><strong>{running ? value : '—'} <small>{unit}</small></strong>
             </div>)}</div>
-        </section>}
-        <footer><span>設備操作台 · PVD-03</span><span>SEMI E95 參考原型 · UTC+08:00</span></footer>
-      </main>
+            <div className="overview-grid">{production}{equipment}</div>
+            <section className="panel"><div className="panel-title"><h2><Clock3 /> 最近事件</h2></div><Events events={events.slice(0, 4)} /></section>
+          </>}
+          {page === '系統' && <div className="overview-grid">
+            {equipment}
+            <section className="panel"><div className="panel-title"><h2><ShieldCheck /> 模擬診斷</h2></div>
+              <ul className="diagnostics"><li>前端模擬 <Status tone="slate">可用</Status></li><li>實體控制器 <Status tone="slate">未連接</Status></li><li>氬氣供應 <span className={alarm.recovered ? '' : 'caution-text'}>{alarm.recovered ? '正常' : '壓力警示'}</span></li></ul>
+              <div className="local-actions">
+                <button onClick={() => open('氬氣供應診斷', '此數值為模擬資料。壓力恢復且警示已確認後，可在警報頁清除紀錄。')}>診斷說明</button>
+                <button disabled={alarm.recovered} onClick={() => open('模擬壓力恢復', '將模擬壓力恢復至正常範圍。', recoverAlarm)}>模擬壓力恢復</button>
+              </div>
+            </section>
+          </div>}
+          {page === '配方' && <section className="panel"><div className="panel-title"><h2><FileText /> 可用配方</h2></div>
+            <div className="recipe-list">{busy && <p>請等候批次完成或停止批次後再切換配方。</p>}
+              {recipes.map(item => <div key={item}><strong className="mono">{item}</strong>
+                {item === recipe ? <Status tone="slate">目前配方</Status> : <button disabled={busy} onClick={() => open('載入配方', '將 ' + item + ' 設為下一批次使用的配方。', () => { setRecipe(item); record('已載入配方 ' + item, '配方'); }, 'load-recipe')}>載入配方</button>}
+              </div>)}</div>
+          </section>}
+          {page === '紀錄' && <section className="panel"><div className="panel-title"><h2><Database /> 本次工作階段</h2></div><Events events={events} /></section>}
+          {page === '警報' && alarms}
+          {page === '說明' && <section className="panel"><div className="panel-title"><h2><CircleHelp /> 操作說明</h2></div>
+            <div className="help-body">
+              <p>在生產頁監控批次，並使用側邊命令執行操作。開啟確認對話框時，可切換至警報頁處理警示。返回後可接續原操作。</p>
+              <p>警示使用黃色外框，處理中或未完成操作使用藍色外框，待載入使用綠色外框。</p>
+              <button aria-pressed={leftHanded} onClick={() => setLeftHanded(value => !value)}>左側命令面板</button>
+            </div>
+          </section>}
+        </main>
+        {pending && <div className="dialog-layer" onKeyDown={event => {
+          if (event.key === 'Escape') { event.preventDefault(); close(); }
+        }}>
+          <section role="dialog" className="hmi-dialog" aria-labelledby="confirm-title" aria-describedby="dialog-message">
+            <h2 id="confirm-title">{pending.title}</h2>
+            <div className="dialog-message"><span>{pending.apply ? <TriangleAlert /> : <Info />}</span><p id="dialog-message">{pending.message}</p></div>
+            {!commandAvailable && <p className="dialog-notice" role="status">批次狀態已變更，請關閉視窗並重新選擇操作。</p>}
+            <div className="dialog-actions"><button ref={closeButton} onClick={close}>{pending.apply ? '取消' : '關閉'}</button>
+              {pending.apply && <button className="primary" disabled={!commandAvailable} onClick={() => { pending.apply(); close(); }}>確定</button>}
+            </div>
+          </section>
+        </div>}
+      </div>
+      <aside className="command-panel" aria-label="命令面板" inert={!!pending}>
+        {page === '生產' && commands[run.state].map(([label, Icon, target]) =>
+          <button key={label} className={target === 'ready' ? 'danger' : 'primary'} onClick={() => changeRun(label, target)}><Icon size={18} />{label}</button>)}
+      </aside>
     </div>
-    <dialog ref={dialog} onClose={() => setPending(null)} aria-labelledby="confirm-title">
-      {pending && <><h2 id="confirm-title">確認操作</h2><p>在模擬機臺 PVD-03 執行「{pending.label}」。</p>
-        {pending.label === '停止' && <p>停止後，本批次的模擬進度將歸零。</p>}
-        {!commandAvailable && <p role="status">批次狀態已變更，請關閉視窗並重新選擇操作。</p>}
-        <div className="actions"><button autoFocus onClick={() => dialog.current.close()}>取消</button>
-          <button className="primary" disabled={!commandAvailable} onClick={() => { pending.apply(); dialog.current.close(); }}>確認</button></div></>}
-    </dialog>
-  </>;
+    <nav className="navigation-panel" aria-label="機臺功能">{pages.map(([label, Icon]) => {
+      const className = label === '警報' && unread ? 'caution'
+        : page === label || dialogs[label] ? 'processing'
+        : label === '生產' && run.state === 'ready' ? 'attention' : undefined;
+      return <button key={label} className={className} aria-current={page === label ? 'page' : undefined} onClick={() => setPage(label)}>
+        <Icon size={20} aria-hidden="true" /><span>{label}</span>
+        {label === '警報' && unread && <b aria-label="1 則待確認">1</b>}
+        {label !== page && dialogs[label] && <span className="sr-only">有未完成操作</span>}
+      </button>;
+    })}</nav>
+  </div>;
 }
 
 createRoot(document.getElementById('root')).render(<App />);
