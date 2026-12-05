@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, Bell, Box, CircleHelp, Clock3, Cpu, Database, FileText, Gauge, LayoutDashboard, Pause, Play, Radio, Settings, ShieldCheck, Square, TriangleAlert, Info } from 'lucide-react';
+import { UserRound, Activity, Bell, Box, CircleHelp, Clock3, Cpu, Database, FileText, Gauge, LayoutDashboard, Pause, Play, Radio, Settings, ShieldCheck, Square, TriangleAlert, Info } from 'lucide-react';
 import './style.css';
 
 const pages = [
@@ -59,6 +59,49 @@ function Equipment({ running }) {
 }
 
 
+function TitlePanel({ page, now, state, alarm, message, operator, onAccount }) {
+  const running = state === 'running';
+  const caution = !alarm.cleared && !alarm.recovered;
+  const lamp = caution ? 'yellow' : running ? 'green' : null;
+  const towerStatus = caution ? '警示' : states[state];
+
+  return <header className="title-panel" aria-label="機臺標題面板">
+    <section className="title-host" aria-label="主機通訊狀態">
+      <span className="title-label">主機通訊</span>
+      <strong><i aria-hidden="true" />未連線</strong>
+    </section>
+    <div className="title-center">
+      <div className="title-row">
+        <time className="title-time mono" dateTime={now.toISOString()} aria-label="台北日期與時間">
+          <span>{dateFormat.format(now)}</span><span>{timeFormat.format(now)}</span>
+        </time>
+        <div className="title-machine" aria-label="機臺識別"><Cpu size={19} aria-hidden="true" /><strong className="mono">PVD-03</strong></div>
+        <h1>{page}</h1>
+        <button type="button" className="title-account" aria-haspopup="dialog" onClick={onAccount}>
+          <UserRound size={17} aria-hidden="true" />{operator || '登入'}
+        </button>
+      </div>
+      <div className="title-message">
+        <span className="simulation">模擬模式</span>
+        <span role="status" className={caution ? 'caution-text' : undefined}>{message}</span>
+      </div>
+    </div>
+    <section className="title-critical" aria-label="關鍵參數">
+      <span className="title-label">關鍵參數</span>
+      {metrics.slice(0, 2).map(([label, value, unit]) => <div key={label}>
+        <span>{label}</span><strong className="mono">{running ? value : '—'} <small>{unit}</small></strong>
+      </div>)}
+    </section>
+    <section className="title-tower" aria-label="燈塔狀態">
+      <span className="title-label">燈塔</span>
+      <div className="tower-lights" aria-hidden="true">{['red', 'yellow', 'green'].map(color =>
+        <i key={color} className={'tower-light ' + color + (lamp === color ? ' lit' : '')} />
+      )}</div>
+      <strong>{towerStatus}</strong>
+    </section>
+  </header>;
+}
+
 function App() {
   const [page, setPage] = useState('生產');
   const [run, setRun] = useState({ state: 'running', progress: 68 });
@@ -70,6 +113,8 @@ function App() {
   const [leftHanded, setLeftHanded] = useState(false);
   const closeButton = useRef(null);
   const returnFocus = useRef({});
+  const [operator, setOperator] = useState(null);
+  const accountDialog = useRef(null);
   const pending = dialogs[page];
   const busy = ['running', 'paused'].includes(run.state);
   const running = run.state === 'running';
@@ -172,14 +217,8 @@ function App() {
   </section>;
 
   return <div className="hmi">
-    <header className="title-panel">
-      <div className="title-row">
-        <time className="title-time mono" dateTime={now.toISOString()}><span>{dateFormat.format(now)}</span> <span>{timeFormat.format(now)}</span></time>
-        <h1>{page}</h1>
-        <div className="title-machine"><Cpu size={19} /><strong className="mono">PVD-03</strong><span className="machine-state">{states[run.state]}</span></div>
-      </div>
-      <div className="title-message"><span className="simulation">模擬模式</span><span role="status" className={alarm.cleared || alarm.recovered ? '' : 'caution-text'}>{message}</span></div>
-    </header>
+    <TitlePanel page={page} now={now} state={run.state} alarm={alarm} message={message}
+      operator={operator} onAccount={() => accountDialog.current.showModal()} />
 
     <div className={'workspace' + (leftHanded ? ' left-handed' : '')}>
       <div className="information-slot">
@@ -245,6 +284,18 @@ function App() {
         {label !== page && dialogs[label] && <span className="sr-only">有未完成操作</span>}
       </button>;
     })}</nav>
+    <dialog ref={accountDialog} className="account-dialog hmi-dialog" aria-labelledby="account-title">
+      <h2 id="account-title">{operator ? '登出' : '登入模擬操作員'}</h2>
+      <p className="account-message">{operator ? '目前帳號 ' + operator : '使用示範帳號 OP-01 進入模擬操作階段。'}</p>
+      <div className="dialog-actions">
+        <button autoFocus onClick={() => accountDialog.current.close()}>取消</button>
+        <button className="primary" onClick={() => {
+          setOperator(operator ? null : 'OP-01');
+          record(operator ? '模擬操作員 OP-01 已登出' : '模擬操作員 OP-01 已登入', '帳號');
+          accountDialog.current.close();
+        }}>{operator ? '登出' : '登入'}</button>
+      </div>
+    </dialog>
   </div>;
 }
 
