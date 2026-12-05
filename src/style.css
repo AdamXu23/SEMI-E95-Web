@@ -117,13 +117,22 @@ button:active:not(:disabled), button[aria-pressed="true"], button[aria-current="
 .account-dialog { max-width: calc(100vw - 28px); color: #15283b; padding: 0; }
 .account-dialog::backdrop { background: #101e2d99; }
 .account-message { padding: 16px; }
-.workspace { display: grid; grid-template-columns: minmax(0,1fr) clamp(100px, 15vw, 180px); min-height: 0; }
-.workspace.left-handed { grid-template-columns: clamp(100px, 15vw, 180px) minmax(0,1fr); }
-.left-handed .information-slot { grid-column: 2; grid-row: 1; }
-.left-handed .command-panel { grid-column: 1; grid-row: 1; border-left: 0; border-right: 1px solid var(--border); }
-.information-slot { min-width: 0; min-height: 0; position: relative; }
+.workspace {
+  --side-panel: clamp(100px, 13vw, 168px);
+  display: grid;
+  grid-template-columns: var(--side-panel) minmax(0,1fr) var(--side-panel);
+  grid-template-areas: "subnav information commands";
+  min-height: 0;
+}
+.workspace.left-handed { grid-template-areas: "commands information subnav"; }
+.left-handed .command-panel { border-left: 0; border-right: 1px solid var(--border); }
+.information-slot { grid-area: information; min-width: 0; min-height: 0; position: relative; }
+.subnav-panel { grid-area: subnav; display: flex; flex-direction: column; gap: 9px; background: #d9e6ef; border-right: 1px solid #bfcfdd; padding: clamp(6px, 1.2vw, 14px); overflow: auto; }
+.left-handed .subnav-panel { border-right: 0; border-left: 1px solid #bfcfdd; }
+.subnav-panel button { min-width: 0; padding-inline: 5px; }
+.subnav-panel button[aria-current] { background-color: #e6f4ff; color: #17446d; }
 .information { display: grid; align-content: start; gap: 16px; padding: clamp(10px, 2vw, 26px); height: 100%; overflow: auto; }
-.command-panel { display: flex; flex-direction: column; gap: 10px; background: #e4ecf3; border-left: 1px solid #cddae4; padding: clamp(7px, 1.2vw, 16px); overflow: auto; }
+.command-panel { grid-area: commands; display: flex; flex-direction: column; gap: 10px; background: #e4ecf3; border-left: 1px solid #cddae4; padding: clamp(7px, 1.2vw, 16px); overflow: auto; }
 .command-panel button { display: flex; align-items: center; justify-content: center; gap: 7px; padding-inline: 3px; }
 .navigation-panel { display: flex; gap: 8px; padding: 8px clamp(8px, 2vw, 22px); padding-bottom: max(8px, env(safe-area-inset-bottom)); background: #142537; }
 .navigation-panel button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; position: relative; gap: 3px; color: #dce8f1; background-color: #20374b; border: 2px solid #3c5266; border-radius: 7px; padding: 3px; font-size: 13px; white-space: nowrap; }
@@ -152,8 +161,8 @@ button:active:not(:disabled), button[aria-pressed="true"], button[aria-current="
   .metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @media (max-width: 540px) {
-  .workspace { grid-template-columns: minmax(0,1fr) 73px; }
-  .workspace.left-handed { grid-template-columns: 73px minmax(0,1fr); }
+  .workspace { --side-panel: 59px; }
+  .subnav-panel button, .command-panel button { font-size: 12px; min-width: 0; padding-inline: 2px; }
   .command-panel button { flex-direction: column; }
   .navigation-panel { padding-inline: 4px; gap: 4px; }
   .navigation-panel button { min-width: 0; min-height: 57px; }
@@ -183,4 +192,10 @@ button:active:not(:disabled), button[aria-pressed="true"], button[aria-current="
 }
 @media (max-width: 370px) {
   .title-panel { grid-template-columns: 54px minmax(0, 1fr) 55px 42px; }
+}
+
+@media (max-width: 370px) {
+  .metrics { grid-template-columns: minmax(0,1fr); }
+  .transfer { flex-wrap: wrap; }
+  .panel-title, .production-body { padding-inline: 10px; }
 }

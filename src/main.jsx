@@ -7,6 +7,11 @@ const pages = [
   ['生產', Box], ['系統', LayoutDashboard], ['配方', FileText],
   ['紀錄', Clock3], ['警報', Bell], ['說明', CircleHelp],
 ];
+const views = {
+  生產: ['批次處理', '製程參數', '近期事件'],
+  系統: ['設備配置', '模擬診斷'],
+};
+
 const alarmText = '氬氣供應壓力接近下限';
 const states = { running: '運轉中', paused: '已暫停', ready: '待機', complete: '已完成' };
 const recipes = ['PVD-TiN-300-V4', 'PVD-Al-300-V2', 'PVD-Cu-300-V3'];
@@ -104,6 +109,10 @@ function TitlePanel({ page, now, state, alarm, message, operator, onAccount }) {
 
 function App() {
   const [page, setPage] = useState('生產');
+  const [selectedViews, setSelectedViews] = useState({});
+  const viewOptions = views[page] ?? [];
+  const view = selectedViews[page] ?? viewOptions[0] ?? page;
+  const viewKey = page + '/' + view;
   const [run, setRun] = useState({ state: 'running', progress: 68 });
   const [recipe, setRecipe] = useState(recipes[0]);
   const [alarm, setAlarm] = useState({ acknowledged: false, recovered: false, cleared: false });
@@ -115,7 +124,7 @@ function App() {
   const returnFocus = useRef({});
   const [operator, setOperator] = useState(null);
   const accountDialog = useRef(null);
-  const pending = dialogs[page];
+  const pending = dialogs[viewKey];
   const busy = ['running', 'paused'].includes(run.state);
   const running = run.state === 'running';
   const unread = !alarm.acknowledged && !alarm.cleared;
@@ -148,21 +157,21 @@ function App() {
   }, [pending]);
 
   function open(title, message, apply, target) {
-    returnFocus.current[page] = document.activeElement;
-    setDialogs(previous => ({ ...previous, [page]: { title, message, apply, target } }));
+    returnFocus.current[viewKey] = document.activeElement;
+    setDialogs(previous => ({ ...previous, [viewKey]: { title, message, apply, target } }));
   }
 
   function close() {
     setDialogs(previous => {
       const active = { ...previous };
-      delete active[page];
+      delete active[viewKey];
       return active;
     });
     requestAnimationFrame(() => {
-      const trigger = returnFocus.current[page];
-      delete returnFocus.current[page];
+      const trigger = returnFocus.current[viewKey];
+      delete returnFocus.current[viewKey];
       if (trigger?.isConnected && !trigger.disabled) trigger.focus();
-      else document.querySelector('nav [aria-current]')?.focus();
+      else document.querySelector('.subnav-panel [aria-current], .navigation-panel [aria-current]')?.focus();
     });
   }
 
@@ -217,29 +226,38 @@ function App() {
   </section>;
 
   return <div className="hmi">
-    <TitlePanel page={page} now={now} state={run.state} alarm={alarm} message={message}
+    <TitlePanel page={view} now={now} state={run.state} alarm={alarm} message={message}
       operator={operator} onAccount={() => accountDialog.current.showModal()} />
 
     <div className={'workspace' + (leftHanded ? ' left-handed' : '')}>
+      <nav className="subnav-panel" aria-label="檢視次導覽">
+        {viewOptions.map(label => {
+          const hasDialog = !!dialogs[page + '/' + label];
+          return <button key={label} type="button" aria-current={label === view ? 'page' : undefined}
+            className={label === view || hasDialog ? 'processing' : undefined}
+            onClick={() => setSelectedViews(previous => ({ ...previous, [page]: label }))}>
+            {label}{hasDialog && label !== view && <span className="sr-only">有未完成操作</span>}
+          </button>;
+        })}
+      </nav>
       <div className="information-slot">
-        <main className="information" inert={!!pending} aria-label={page + '資訊'}>
-          {page === '生產' && <>
+        <main key={viewKey} className="information" inert={!!pending} aria-label={view + '資訊'}>
+          {page === '生產' && view === '批次處理' && <div className="overview-grid">{production}{equipment}</div>}
+          {page === '生產' && view === '製程參數' &&
             <div className="metrics">{metrics.map(([label, value, unit, Icon]) => <div className="panel metric" key={label}>
               <div><span>{label}</span><i><Icon size={19} /></i></div><strong>{running ? value : '—'} <small>{unit}</small></strong>
-            </div>)}</div>
-            <div className="overview-grid">{production}{equipment}</div>
-            <section className="panel"><div className="panel-title"><h2><Clock3 /> 最近事件</h2></div><Events events={events.slice(0, 4)} /></section>
-          </>}
-          {page === '系統' && <div className="overview-grid">
-            {equipment}
+            </div>)}</div>}
+          {page === '生產' && view === '近期事件' &&
+            <section className="panel"><div className="panel-title"><h2><Clock3 /> 最近事件</h2></div><Events events={events.slice(0, 4)} /></section>}
+          {page === '系統' && view === '設備配置' && equipment}
+          {page === '系統' && view === '模擬診斷' &&
             <section className="panel"><div className="panel-title"><h2><ShieldCheck /> 模擬診斷</h2></div>
               <ul className="diagnostics"><li>前端模擬 <Status tone="slate">可用</Status></li><li>實體控制器 <Status tone="slate">未連接</Status></li><li>氬氣供應 <span className={alarm.recovered ? '' : 'caution-text'}>{alarm.recovered ? '正常' : '壓力警示'}</span></li></ul>
               <div className="local-actions">
                 <button onClick={() => open('氬氣供應診斷', '此數值為模擬資料。壓力恢復且警示已確認後，可在警報頁清除紀錄。')}>診斷說明</button>
                 <button disabled={alarm.recovered} onClick={() => open('模擬壓力恢復', '將模擬壓力恢復至正常範圍。', recoverAlarm)}>模擬壓力恢復</button>
               </div>
-            </section>
-          </div>}
+            </section>}
           {page === '配方' && <section className="panel"><div className="panel-title"><h2><FileText /> 可用配方</h2></div>
             <div className="recipe-list">{busy && <p>請等候批次完成或停止批次後再切換配方。</p>}
               {recipes.map(item => <div key={item}><strong className="mono">{item}</strong>
@@ -250,7 +268,7 @@ function App() {
           {page === '警報' && alarms}
           {page === '說明' && <section className="panel"><div className="panel-title"><h2><CircleHelp /> 操作說明</h2></div>
             <div className="help-body">
-              <p>在生產頁監控批次，並使用側邊命令執行操作。開啟確認對話框時，可切換至警報頁處理警示。返回後可接續原操作。</p>
+              <p>在生產功能區用次導覽切換檢視，並在批次處理檢視使用對側的命令執行操作。開啟確認對話框時，可切換至警報頁處理警示。返回後可接續原操作。</p>
               <p>警示使用黃色外框，處理中或未完成操作使用藍色外框，待載入使用綠色外框。</p>
               <button aria-pressed={leftHanded} onClick={() => setLeftHanded(value => !value)}>左側命令面板</button>
             </div>
@@ -270,18 +288,19 @@ function App() {
         </div>}
       </div>
       <aside className="command-panel" aria-label="命令面板" inert={!!pending}>
-        {page === '生產' && commands[run.state].map(([label, Icon, target]) =>
+        {page === '生產' && view === '批次處理' && commands[run.state].map(([label, Icon, target]) =>
           <button key={label} className={target === 'ready' ? 'danger' : 'primary'} onClick={() => changeRun(label, target)}><Icon size={18} />{label}</button>)}
       </aside>
     </div>
     <nav className="navigation-panel" aria-label="機臺功能">{pages.map(([label, Icon]) => {
+      const hasDialog = Object.keys(dialogs).some(key => key.startsWith(label + '/'));
       const className = label === '警報' && unread ? 'caution'
-        : page === label || dialogs[label] ? 'processing'
+        : page === label || hasDialog ? 'processing'
         : label === '生產' && run.state === 'ready' ? 'attention' : undefined;
       return <button key={label} className={className} aria-current={page === label ? 'page' : undefined} onClick={() => setPage(label)}>
         <Icon size={20} aria-hidden="true" /><span>{label}</span>
         {label === '警報' && unread && <b aria-label="1 則待確認">1</b>}
-        {label !== page && dialogs[label] && <span className="sr-only">有未完成操作</span>}
+        {label !== page && hasDialog && <span className="sr-only">有未完成操作</span>}
       </button>;
     })}</nav>
     <dialog ref={accountDialog} className="account-dialog hmi-dialog" aria-labelledby="account-title">
