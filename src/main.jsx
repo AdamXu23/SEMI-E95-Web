@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { UserRound, Activity, Bell, Box, CircleHelp, Clock3, Cpu, Database, FileText, Gauge, LayoutDashboard, Pause, Play, Radio, Settings, ShieldCheck, Square, TriangleAlert, Info } from 'lucide-react';
+import LogTable from './LogTable.jsx';
+import ParameterHistory from './ParameterHistory.jsx';
 import './style.css';
 
 const pages = [
@@ -27,6 +29,10 @@ const metrics = [
   ['腔體壓力', '3.2', 'mTorr', Gauge], ['基板溫度', '245', '°C', Activity],
   ['濺鍍功率', '4.8', 'kW', Cpu], ['氬氣流量', '42', 'sccm', Radio],
 ];
+const getReadings = ({ state, progress }) => metrics.map(([, baseline], index) =>
+  state === 'running'
+    ? (Number(baseline) + Math.sin((progress - 68) * 0.43 + index * 1.2) * [0.16, 2.2, 0.12, 1.7][index]).toFixed(baseline.includes('.') ? 1 : 0)
+    : null);
 const initialEvents = [
   ['14:32:08', 'ALM-012 氬氣供應壓力接近下限', '警報'],
   ['14:28:43', '批次 LOT-2605-042 開始處理', '生產'],
@@ -50,17 +56,6 @@ function Events({ events }) {
   </table></div>;
 }
 
-function LogTable({ columns, rows, empty }) {
-  if (!rows.length) return <p className="empty">{empty}</p>;
-
-  return <div className="table-scroll" tabIndex={0}><table className="log-table">
-    <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
-    <tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>
-      {row.map((value, index) => <td key={columns[index]}>{value}</td>)}
-    </tr>)}</tbody>
-  </table></div>;
-}
-
 function Equipment({ running }) {
   return <div className="equipment">
     <div className="process">
@@ -77,16 +72,19 @@ function Equipment({ running }) {
 }
 
 
-function TitlePanel({ page, now, state, alarm, message, operator, onAccount, secsConnected }) {
-  const running = state === 'running';
+function TitlePanel({ page, now, state, alarm, message, operator, onAccount, secsConnected, gemMode, readings }) {
   const caution = !alarm.cleared && !alarm.recovered;
-  const lamp = caution ? 'yellow' : running ? 'green' : null;
+  const lamp = caution ? 'yellow' : state === 'running' ? 'green' : null;
   const towerStatus = caution ? '警示' : states[state];
 
   return <header className="title-panel" aria-label="機臺標題面板">
     <section className="title-host" aria-label="主機通訊狀態">
       <span className="title-label">主機通訊</span>
-      <strong><i className={secsConnected ? 'connected' : undefined} aria-hidden="true" />{secsConnected ? '模擬連線' : '未連線'}</strong>
+      <dl className="host-states">
+        <div><dt>連線</dt><dd><i className={secsConnected ? 'connected' : undefined} aria-hidden="true" />{secsConnected ? '模擬連線' : '未連線'}</dd></div>
+        <div><dt>GEM</dt><dd>{gemMode ? 'Online' : 'Offline'}</dd></div>
+        <div><dt>控制</dt><dd>{gemMode ?? '—'}</dd></div>
+      </dl>
     </section>
     <div className="title-center">
       <div className="title-row">
@@ -106,8 +104,8 @@ function TitlePanel({ page, now, state, alarm, message, operator, onAccount, sec
     </div>
     <section className="title-critical" aria-label="關鍵參數">
       <span className="title-label">關鍵參數</span>
-      {metrics.slice(0, 2).map(([label, value, unit]) => <div key={label}>
-        <span>{label}</span><strong className="mono">{running ? value : '—'} <small>{unit}</small></strong>
+      {metrics.slice(0, 2).map(([label, , unit], index) => <div key={label}>
+        <span>{label}</span><strong className="mono">{readings[index] ?? '—'} <small>{unit}</small></strong>
       </div>)}
     </section>
     <section className="title-tower" aria-label="燈塔狀態">
@@ -131,6 +129,8 @@ function App() {
   const [alarm, setAlarm] = useState({ acknowledged: false, recovered: false, cleared: false });
   const [events, setEvents] = useState(initialEvents);
   const [secsConnected, setSecsConnected] = useState(false);
+  const [gemMode, setGemMode] = useState(null);
+  const [parameterOptions, setParameterOptions] = useState({ start: '', end: '', hidden: [] });
   const [secsLog, setSecsLog] = useState([]);
   const [parameterLog, setParameterLog] = useState([]);
   const [dialogs, setDialogs] = useState({});
@@ -143,6 +143,7 @@ function App() {
   const pending = dialogs[viewKey];
   const busy = ['running', 'paused'].includes(run.state);
   const running = run.state === 'running';
+  const readings = getReadings(run);
   const unread = !alarm.acknowledged && !alarm.cleared;
 
   function record(message, type) {
@@ -203,10 +204,12 @@ function App() {
   }
 
   useEffect(() => {
-    const row = [getTime(), recipe, states[run.state], run.progress + '%',
-      ...metrics.map(([, value]) => run.state === 'running' ? value : '—')];
+    const row = {
+      timestamp: Date.now(), recipe, state: states[run.state], progress: run.progress,
+      readings: getReadings(run),
+    };
     setParameterLog(previous => [row, ...previous].slice(0, 100));
-  }, [recipe, run.state, run.progress]);
+  }, [recipe, run]);
 
   function appendSecs(messages) {
     const time = getTime();
@@ -216,11 +219,17 @@ function App() {
   function toggleSecs() {
     const connected = !secsConnected;
     setSecsConnected(connected);
+    if (!connected) setGemMode(null);
     if (connected) appendSecs([
       ['主機 → 機臺', 'S1F13 W', '建立通訊請求'],
       ['機臺 → 主機', 'S1F14', 'COMMACK=0，PVD-03'],
     ]);
     record(connected ? '已啟動模擬 SECS 通訊' : '已中斷模擬 SECS 通訊', '通訊');
+  }
+
+  function changeGemMode(mode) {
+    setGemMode(mode);
+    record(mode ? 'GEM 已切換為 Online / ' + mode : 'GEM 已切換為 Offline', '通訊');
   }
 
   function querySecs() {
@@ -271,7 +280,7 @@ function App() {
 
   return <div className="hmi">
     <TitlePanel page={view} now={now} state={run.state} alarm={alarm} message={message}
-      operator={operator} secsConnected={secsConnected} onAccount={() => accountDialog.current.showModal()} />
+      operator={operator} secsConnected={secsConnected} gemMode={gemMode} readings={readings} onAccount={() => accountDialog.current.showModal()} />
 
     <div className={'workspace' + (leftHanded ? ' left-handed' : '')}>
       <nav className="subnav-panel" aria-label="檢視次導覽">
@@ -288,8 +297,8 @@ function App() {
         <main key={viewKey} className="information" inert={!!pending} aria-label={view + '資訊'}>
           {page === '生產' && view === '批次處理' && <div className="overview-grid">{production}{equipment}</div>}
           {page === '生產' && view === '製程參數' &&
-            <div className="metrics">{metrics.map(([label, value, unit, Icon]) => <div className="panel metric" key={label}>
-              <div><span>{label}</span><i><Icon size={19} /></i></div><strong>{running ? value : '—'} <small>{unit}</small></strong>
+            <div className="metrics">{metrics.map(([label, , unit, Icon], index) => <div className="panel metric" key={label}>
+              <div><span>{label}</span><i><Icon size={19} /></i></div><strong>{readings[index] ?? '—'} <small>{unit}</small></strong>
             </div>)}</div>}
           {page === '生產' && view === '近期事件' &&
             <section className="panel"><div className="panel-title"><h2><Clock3 /> 最近事件</h2></div><Events events={events.slice(0, 4)} /></section>}
@@ -313,15 +322,19 @@ function App() {
             {view === 'SECS 通訊' && <LogTable columns={['時間', '方向', '訊息', '內容']} rows={secsLog}
               empty="目前無通訊紀錄。可在 Setup 啟動模擬 SECS 通訊並查詢狀態。" />}
             {view === '事件紀錄' && <Events events={events} />}
-            {view === '機臺參數' && <LogTable
-              columns={['時間', '配方', '狀態', '進度', ...metrics.map(([label, , unit]) => label + ' (' + unit + ')')]}
-              rows={parameterLog} empty="目前無機臺參數紀錄。" />}
+            {view === '機臺參數' && <ParameterHistory records={parameterLog} metrics={metrics}
+              options={parameterOptions} setOptions={setParameterOptions} />}
           </section>}
           {page === '設定' && <section className="panel">
             <div className="panel-title"><h2><Settings /> 機臺設定</h2></div>
             <ul className="diagnostics">
               <li><span>模擬 SECS 通訊</span><button aria-pressed={secsConnected} onClick={toggleSecs}>{secsConnected ? '中斷模擬通訊' : '啟動模擬通訊'}</button></li>
-              <li><span>機臺狀態查詢</span><button disabled={!secsConnected} onClick={querySecs}>送出模擬查詢</button></li>
+              <li><span>GEM 狀態</span><button disabled={!secsConnected} onClick={() => changeGemMode(gemMode ? null : 'Local')}>{gemMode ? '切換 Offline' : '切換 Online'}</button></li>
+              <li><span>GEM 控制模式</span><div className="gem-options">{['Local', 'Remote'].map(mode =>
+                <button key={mode} disabled={!gemMode} aria-pressed={gemMode === mode} onClick={() => {
+                  if (gemMode !== mode) changeGemMode(mode);
+                }}>{mode}</button>)}</div></li>
+              <li><span>機臺狀態查詢</span><button disabled={!gemMode} onClick={querySecs}>送出模擬查詢</button></li>
               <li><span>操作偏好</span><button aria-pressed={leftHanded} onClick={() => setLeftHanded(value => !value)}>左側命令面板</button></li>
             </ul>
           </section>}
