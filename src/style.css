@@ -199,3 +199,13 @@ button:active:not(:disabled), button[aria-pressed="true"], button[aria-current="
   .transfer { flex-wrap: wrap; }
   .panel-title, .production-body { padding-inline: 10px; }
 }
+
+.title-host i.connected { background: #50d988; }
+.log-table { width: max-content; min-width: 100%; }
+.log-table th, .log-table td { white-space: nowrap; }
+.log-table td:first-child { font-family: "Cascadia Mono", Consolas, monospace; }
+.table-scroll:focus-visible { outline: 2px solid var(--processing); outline-offset: -2px; }
+@media (max-width: 540px) {
+  .navigation-panel button { font-size: clamp(9px, 2.65vw, 13px); padding-inline: 1px; }
+  .title-host strong { flex-direction: column; gap: 3px; }
+}

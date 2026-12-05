@@ -4,12 +4,14 @@ import { UserRound, Activity, Bell, Box, CircleHelp, Clock3, Cpu, Database, File
 import './style.css';
 
 const pages = [
-  ['生產', Box], ['系統', LayoutDashboard], ['配方', FileText],
-  ['紀錄', Clock3], ['警報', Bell], ['說明', CircleHelp],
+  ['生產', 'Jobs', Box], ['系統', 'System', LayoutDashboard],
+  ['配方', 'Recipes', FileText], ['紀錄', 'Datalog', Database],
+  ['設定', 'Setup', Settings], ['警報', 'Alarms', Bell], ['說明', 'Help', CircleHelp],
 ];
 const views = {
   生產: ['批次處理', '製程參數', '近期事件'],
   系統: ['設備配置', '模擬診斷'],
+  紀錄: ['SECS 通訊', '事件紀錄', '機臺參數'],
 };
 
 const alarmText = '氬氣供應壓力接近下限';
@@ -48,6 +50,17 @@ function Events({ events }) {
   </table></div>;
 }
 
+function LogTable({ columns, rows, empty }) {
+  if (!rows.length) return <p className="empty">{empty}</p>;
+
+  return <div className="table-scroll" tabIndex={0}><table className="log-table">
+    <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
+    <tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>
+      {row.map((value, index) => <td key={columns[index]}>{value}</td>)}
+    </tr>)}</tbody>
+  </table></div>;
+}
+
 function Equipment({ running }) {
   return <div className="equipment">
     <div className="process">
@@ -64,7 +77,7 @@ function Equipment({ running }) {
 }
 
 
-function TitlePanel({ page, now, state, alarm, message, operator, onAccount }) {
+function TitlePanel({ page, now, state, alarm, message, operator, onAccount, secsConnected }) {
   const running = state === 'running';
   const caution = !alarm.cleared && !alarm.recovered;
   const lamp = caution ? 'yellow' : running ? 'green' : null;
@@ -73,7 +86,7 @@ function TitlePanel({ page, now, state, alarm, message, operator, onAccount }) {
   return <header className="title-panel" aria-label="機臺標題面板">
     <section className="title-host" aria-label="主機通訊狀態">
       <span className="title-label">主機通訊</span>
-      <strong><i aria-hidden="true" />未連線</strong>
+      <strong><i className={secsConnected ? 'connected' : undefined} aria-hidden="true" />{secsConnected ? '模擬連線' : '未連線'}</strong>
     </section>
     <div className="title-center">
       <div className="title-row">
@@ -117,6 +130,9 @@ function App() {
   const [recipe, setRecipe] = useState(recipes[0]);
   const [alarm, setAlarm] = useState({ acknowledged: false, recovered: false, cleared: false });
   const [events, setEvents] = useState(initialEvents);
+  const [secsConnected, setSecsConnected] = useState(false);
+  const [secsLog, setSecsLog] = useState([]);
+  const [parameterLog, setParameterLog] = useState([]);
   const [dialogs, setDialogs] = useState({});
   const [now, setNow] = useState(() => new Date());
   const [leftHanded, setLeftHanded] = useState(false);
@@ -186,6 +202,34 @@ function App() {
     }, target);
   }
 
+  useEffect(() => {
+    const row = [getTime(), recipe, states[run.state], run.progress + '%',
+      ...metrics.map(([, value]) => run.state === 'running' ? value : '—')];
+    setParameterLog(previous => [row, ...previous].slice(0, 100));
+  }, [recipe, run.state, run.progress]);
+
+  function appendSecs(messages) {
+    const time = getTime();
+    setSecsLog(previous => [...messages.map(row => [time, ...row]).reverse(), ...previous].slice(0, 100));
+  }
+
+  function toggleSecs() {
+    const connected = !secsConnected;
+    setSecsConnected(connected);
+    if (connected) appendSecs([
+      ['主機 → 機臺', 'S1F13 W', '建立通訊請求'],
+      ['機臺 → 主機', 'S1F14', 'COMMACK=0，PVD-03'],
+    ]);
+    record(connected ? '已啟動模擬 SECS 通訊' : '已中斷模擬 SECS 通訊', '通訊');
+  }
+
+  function querySecs() {
+    appendSecs([
+      ['主機 → 機臺', 'S1F3 W', '查詢機臺狀態與批次進度'],
+      ['機臺 → 主機', 'S1F4', '狀態 ' + states[run.state] + '，進度 ' + run.progress + '%'],
+    ]);
+  }
+
   function recoverAlarm() {
     setAlarm(previous => ({ ...previous, recovered: true }));
     record('模擬氬氣供應壓力已恢復', '設備');
@@ -227,7 +271,7 @@ function App() {
 
   return <div className="hmi">
     <TitlePanel page={view} now={now} state={run.state} alarm={alarm} message={message}
-      operator={operator} onAccount={() => accountDialog.current.showModal()} />
+      operator={operator} secsConnected={secsConnected} onAccount={() => accountDialog.current.showModal()} />
 
     <div className={'workspace' + (leftHanded ? ' left-handed' : '')}>
       <nav className="subnav-panel" aria-label="檢視次導覽">
@@ -264,13 +308,32 @@ function App() {
                 {item === recipe ? <Status tone="slate">目前配方</Status> : <button disabled={busy} onClick={() => open('載入配方', '將 ' + item + ' 設為下一批次使用的配方。', () => { setRecipe(item); record('已載入配方 ' + item, '配方'); }, 'load-recipe')}>載入配方</button>}
               </div>)}</div>
           </section>}
-          {page === '紀錄' && <section className="panel"><div className="panel-title"><h2><Database /> 本次工作階段</h2></div><Events events={events} /></section>}
-          {page === '警報' && alarms}
+          {page === '紀錄' && <section className="panel">
+            <div className="panel-title"><h2><Database /> {view}</h2></div>
+            {view === 'SECS 通訊' && <LogTable columns={['時間', '方向', '訊息', '內容']} rows={secsLog}
+              empty="目前無通訊紀錄。可在 Setup 啟動模擬 SECS 通訊並查詢狀態。" />}
+            {view === '事件紀錄' && <Events events={events} />}
+            {view === '機臺參數' && <LogTable
+              columns={['時間', '配方', '狀態', '進度', ...metrics.map(([label, , unit]) => label + ' (' + unit + ')')]}
+              rows={parameterLog} empty="目前無機臺參數紀錄。" />}
+          </section>}
+          {page === '設定' && <section className="panel">
+            <div className="panel-title"><h2><Settings /> 機臺設定</h2></div>
+            <ul className="diagnostics">
+              <li><span>模擬 SECS 通訊</span><button aria-pressed={secsConnected} onClick={toggleSecs}>{secsConnected ? '中斷模擬通訊' : '啟動模擬通訊'}</button></li>
+              <li><span>機臺狀態查詢</span><button disabled={!secsConnected} onClick={querySecs}>送出模擬查詢</button></li>
+              <li><span>操作偏好</span><button aria-pressed={leftHanded} onClick={() => setLeftHanded(value => !value)}>左側命令面板</button></li>
+            </ul>
+          </section>}
+          {page === '警報' && <>
+            {alarms}
+            <section className="panel"><div className="panel-title"><h2><Clock3 /> 警報事件</h2></div><Events events={events.filter(([, , type]) => type === '警報')} /></section>
+          </>}
           {page === '說明' && <section className="panel"><div className="panel-title"><h2><CircleHelp /> 操作說明</h2></div>
             <div className="help-body">
               <p>在生產功能區用次導覽切換檢視，並在批次處理檢視使用對側的命令執行操作。開啟確認對話框時，可切換至警報頁處理警示。返回後可接續原操作。</p>
               <p>警示使用黃色外框，處理中或未完成操作使用藍色外框，待載入使用綠色外框。</p>
-              <button aria-pressed={leftHanded} onClick={() => setLeftHanded(value => !value)}>左側命令面板</button>
+              <p>在 Setup 可切換命令面板位置，並啟動模擬 SECS 通訊。</p>
             </div>
           </section>}
         </main>
@@ -292,13 +355,13 @@ function App() {
           <button key={label} className={target === 'ready' ? 'danger' : 'primary'} onClick={() => changeRun(label, target)}><Icon size={18} />{label}</button>)}
       </aside>
     </div>
-    <nav className="navigation-panel" aria-label="機臺功能">{pages.map(([label, Icon]) => {
+    <nav className="navigation-panel" aria-label="機臺功能">{pages.map(([label, english, Icon]) => {
       const hasDialog = Object.keys(dialogs).some(key => key.startsWith(label + '/'));
       const className = label === '警報' && unread ? 'caution'
         : page === label || hasDialog ? 'processing'
         : label === '生產' && run.state === 'ready' ? 'attention' : undefined;
       return <button key={label} className={className} aria-current={page === label ? 'page' : undefined} onClick={() => setPage(label)}>
-        <Icon size={20} aria-hidden="true" /><span>{label}</span>
+        <Icon size={20} aria-hidden="true" /><span>{english}</span>
         {label === '警報' && unread && <b aria-label="1 則待確認">1</b>}
         {label !== page && hasDialog && <span className="sr-only">有未完成操作</span>}
       </button>;
