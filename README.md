@@ -23,3 +23,9 @@ npm run dev
 ## 規範依據
 
 介面參考 [SEMI E95 公開摘要](https://store-us.semi.org/products/e09500-semi-e95-specification-for-human-interface-for-semiconductor-manufacturing-equipment) 所述的半導體設備人機介面與操作一致性目標，採用固定位置的機臺識別與狀態、清楚的功能導覽、帶文字的警報狀態，以及操作確認。這些是原型的設計選擇。SEMI 官方將 E95-1101（Reapproved 0307）列為 Inactive，本原型尚未依授權全文進行逐條驗證。
+
+## GitHub Pages
+
+[開啟機臺操作台](https://adamxu23.github.io/SEMI-E95-Web/)
+
+GitHub Pages 從 `gh-pages` 分支根目錄發布。更新網站時，執行 `npm run build -- --base /SEMI-E95-Web/`，將 `dist/` 內容更新至該分支的根目錄，保留 `.nojekyll`，再提交和推送。
