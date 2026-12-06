@@ -1,1 +1,1 @@
-export { default } from '../../shared/EmptyCommandPanel.jsx';
+export { default } from '../LogFilePanel.jsx';

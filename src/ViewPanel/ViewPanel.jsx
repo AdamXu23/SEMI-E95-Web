@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Info, TriangleAlert } from 'lucide-react';
 import SubnavPanel from './SubnavPanel.jsx';
+import LogFilePreview from './Datalog/LogFilePreview.jsx';
 import './ViewPanel.css';
 
 export default function ViewPanel({
@@ -9,6 +10,8 @@ export default function ViewPanel({
 }) {
   const { InformationPanel, CommandPanel } = panels;
   const closeButton = useRef(null);
+  const [logFiles, setLogFiles] = useState([]);
+  const [selectedLogFile, setSelectedLogFile] = useState(null);
   useEffect(() => {
     if (pending) closeButton.current?.focus();
   }, [pending]);
@@ -18,7 +21,9 @@ export default function ViewPanel({
       onViewSelect={label => setSelectedViews(previous => ({ ...previous, [page]: label }))} />
     <div className="information-slot">
       <main key={viewKey} className="information" inert={!!pending} aria-label={view + '資訊'}>
-        <InformationPanel {...panelProps} leftHanded={leftHanded} />
+        {page === '紀錄' && selectedLogFile
+          ? <LogFilePreview key={selectedLogFile.name} file={selectedLogFile} close={() => setSelectedLogFile(null)} />
+          : <InformationPanel {...panelProps} leftHanded={leftHanded} />}
       </main>
       {pending && <div className="dialog-layer" onKeyDown={event => {
         if (event.key === 'Escape') { event.preventDefault(); close(); }
@@ -34,7 +39,8 @@ export default function ViewPanel({
       </div>}
     </div>
     <aside className="command-panel" aria-label="命令面板" inert={!!pending}>
-      <CommandPanel {...panelProps} />
+      <CommandPanel {...panelProps} logFiles={logFiles} setLogFiles={setLogFiles}
+        selectedLogFile={selectedLogFile} setSelectedLogFile={setSelectedLogFile} />
     </aside>
   </div>;
 }
