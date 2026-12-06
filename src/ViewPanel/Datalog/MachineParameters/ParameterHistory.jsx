@@ -1,5 +1,6 @@
 import React from 'react';
-import LogTable from './LogTable.jsx';
+import LogTable from '../../shared/LogTable.jsx';
+import './ParameterHistory.css';
 
 const timeFormat = new Intl.DateTimeFormat('zh-TW', {
   timeZone: 'Asia/Taipei', hourCycle: 'h23',

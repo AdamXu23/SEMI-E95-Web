@@ -1,0 +1,8 @@
+.alarm-settings { padding: 16px; }
+.alarm-settings fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--border); border-radius: 6px; }
+.alarm-settings legend { font-size: 13px; font-weight: 650; }
+.alarm-settings label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; }
+.alarm-settings input { accent-color: var(--teal); }
+.alarm-settings select { min-height: 44px; border: 1px solid #cad7e1; border-radius: 6px; padding-inline: 8px; color: inherit; font: inherit; background: white; }
+.alarm-settings p { margin-top: 9px; color: var(--muted); font-size: 12px; }
+.alarm-severity { display: flex; align-items: center; gap: 8px; }
